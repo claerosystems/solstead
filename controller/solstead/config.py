@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from .alerts import PHONE, SmsSettings
+from .alerts import PHONE, SmsSettings, TwilioSettings
 
 MIN_TOKEN_LENGTH = 32
 CAMERA_SCHEMES = ("rtsp://", "rtsps://", "http://", "https://")
@@ -68,21 +68,22 @@ class Config:
     camera_motion_url: str | None = None
     # Person/vehicle recognition model (deploy/fetch-model.sh puts it beside config.json).
     recognition_model_path: Path | None = None
-    # Text alerts through Twilio when motion opens an event (all four sms_* keys, or none).
-    twilio_account_sid: str = ""
-    twilio_auth_token: str = ""
-    sms_from: str = ""
+    # Text alerts when motion opens an event: through the cellular modem, then optionally Twilio.
     sms_to: tuple[str, ...] = ()
     sms_cooldown_seconds: int = 60
+    sms_via_modem: bool = True
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    sms_from: str = ""  # the Twilio number
 
     @property
     def sms(self) -> SmsSettings | None:
         if not self.sms_to:
             return None
-        return SmsSettings(
-            self.twilio_account_sid, self.twilio_auth_token, self.sms_from, self.sms_to,
-            self.sms_cooldown_seconds,
-        )  # fmt: skip
+        twilio = None
+        if self.twilio_account_sid:
+            twilio = TwilioSettings(self.twilio_account_sid, self.twilio_auth_token, self.sms_from)
+        return SmsSettings(self.sms_to, self.sms_cooldown_seconds, self.sms_via_modem, twilio)
 
     @property
     def events_enabled(self) -> bool:
@@ -139,10 +140,18 @@ class Config:
         sms_from = str(data.get("sms_from") or "")
         sid = str(data.get("twilio_account_sid") or "")
         auth = str(data.get("twilio_auth_token") or "")
-        if sms_to and not (PHONE.match(sms_from) and sid.startswith("AC") and auth):
+        if (sid or auth or sms_from) and not (
+            PHONE.match(sms_from) and sid.startswith("AC") and auth
+        ):
             raise ConfigError(
-                "sms_to needs sms_from (+E.164), twilio_account_sid (AC…) and twilio_auth_token"
+                "Twilio needs all of sms_from (+E.164), twilio_account_sid (AC…) and "
+                "twilio_auth_token"
             )
+        via_modem = data.get("sms_via_modem", True)
+        if not isinstance(via_modem, bool):
+            raise ConfigError("sms_via_modem must be true or false")
+        if sms_to and not (via_modem or sid):
+            raise ConfigError("sms_to needs sms_via_modem or a Twilio account to send through")
         cooldown = data.get("sms_cooldown_seconds", 60)
         if not isinstance(cooldown, int) or not 0 <= cooldown <= 86400:
             raise ConfigError("sms_cooldown_seconds must be an integer between 0 and 86400")
@@ -202,6 +211,7 @@ class Config:
             sms_from=sms_from,
             sms_to=tuple(sms_to),
             sms_cooldown_seconds=cooldown,
+            sms_via_modem=via_modem,
         )
 
     @classmethod

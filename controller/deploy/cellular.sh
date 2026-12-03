@@ -6,7 +6,8 @@
 # exists nothing may be reached over cellular, so an nftables table drops every unsolicited inbound
 # packet on the cellular interface (the controller API and SSH listen on all interfaces).
 # It also lets the controller's user (solstead, or the user running sudo for the user-level
-# service) change route metrics through NetworkManager, so the owner can pick the preferred link.
+# service) change route metrics through NetworkManager, so the owner can pick the preferred link,
+# and send motion text alerts through the modem with ModemManager.
 set -euo pipefail
 APN="${1:-sp.mb.com}"
 NAME=solstead-cellular
@@ -44,18 +45,20 @@ USERS='"solstead"'
 [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && USERS="$USERS, \"$SUDO_USER\""
 mkdir -p "$(dirname "$POLKIT")"
 cat > "$POLKIT" <<RULES
-// Solstead: the controller sets which uplink is preferred (route metrics) from the owner's app.
+// Solstead: the controller sets which uplink is preferred (route metrics) from the owner's app,
+// and sends motion text alerts through the modem.
 polkit.addRule(function(action, subject) {
   var users = [$USERS];
   if ((action.id == "org.freedesktop.NetworkManager.settings.modify.system" ||
-       action.id == "org.freedesktop.NetworkManager.network-control") &&
+       action.id == "org.freedesktop.NetworkManager.network-control" ||
+       action.id == "org.freedesktop.ModemManager1.Messaging") &&
       users.indexOf(subject.user) >= 0) {
     return polkit.Result.YES;
   }
 });
 RULES
 chmod 644 "$POLKIT"
-echo "Controller may change NetworkManager route metrics ($POLKIT, users: $USERS)."
+echo "Controller may change NetworkManager route metrics and send texts ($POLKIT, users: $USERS)."
 
 if ! command -v mmcli >/dev/null; then
   apt-get install -y modemmanager libqmi-utils
