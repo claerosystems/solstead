@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from . import __version__
+from .alerts import SmsAlerter
 from .buffer import SegmentBuffer
 from .camera import Camera, CameraError
 from .clips import ClipError, assemble
@@ -128,6 +129,12 @@ class Controller:
         self.sealed.add_source(lambda: self.timelapse.plain_frames())
         self.sealed.add_source(self.storage.plain_clips)
         self.health = HealthLog(config.storage_path / HEALTH_FILE, guard=self._storage_ok)
+        self.alerts = SmsAlerter(
+            config.sms, config.name,
+            report=lambda level, text: self.health.record(level, "alerts", text),
+        )  # fmt: skip
+        if self.alerts.enabled:
+            self.recorder.on_start = self.alerts.event_started
         self.telemetry = Telemetry(
             config.storage_path, config.telemetry_settings_path,
             guard=self._storage_ok, synced=clock_synchronized,
@@ -503,6 +510,7 @@ class Controller:
             "count": 0,
             "used_bytes": 0,
             "allocation_bytes": self.config.events_allocation_bytes,
+            "text_alerts": self.alerts.status(),
         }
         try:
             age = self.buffer.newest_age()

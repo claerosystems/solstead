@@ -16,6 +16,7 @@ The service that runs on the Raspberry Pi inside the controller. The standard li
 | `solstead/motion.py` | Background thread that subscribes, pulls, renews and feeds the recorder. |
 | `solstead/verifier.py` | Checks the camera's motion reports on a small stream: motion areas, shadows, lighting changes. |
 | `solstead/recognition.py` | Person, vehicle and animal detection (onnxruntime) for motion checking. |
+| `solstead/alerts.py` | Text alerts through Twilio when motion opens an event, naming person, animal or vehicle. |
 | `solstead/zones.py` | The owner's motion areas and shadow settings (`motion.json`). |
 | `solstead/events.py` | Event recorder state machine and the size-capped events allocation. |
 | `solstead/clips.py` | Assembles a clip from buffered segments with ffmpeg's concat demuxer. |
@@ -114,6 +115,18 @@ watcher sets the camera's clock from the controller over ONVIF (`SetSystemDateAn
 mode) at start and every six hours, reports the observed skew in the status `events` block, and
 falls back to the controller's receipt time for any notification more than five seconds off.
 An isolated camera has no NTP, so this is what keeps its timestamps and video overlay honest.
+
+### Text alerts
+
+With `sms_to` set, the controller sends a text the moment motion opens an event, naming what
+recognition found: `Cabin: Person detected at 3:42 PM. Recording.` (or `Animal`, `Vehicle`). An
+event recorded without recognition (model missing, `recognize` off, or the checker down) reads
+`Cabin: Motion at 3:42 PM. Recording.` Animals only open events when `animal` is among the owner's
+chosen `objects` (the app's Animals switch under Motion Areas). Texts go through Twilio's REST API
+(`alerts.py`, standard library only) on a thread of their own, over whichever uplink is active; a
+failure is retried once, then shown in `events.text_alerts.last_error` and the health log, and never
+affects recording. The time is the controller's local time, so set its time zone
+(`sudo timedatectl set-timezone America/Toronto`).
 
 ## Live view
 
@@ -282,6 +295,10 @@ The bench fake camera is an MPEG-TS stream over HTTP; real cameras use `rtsp://`
 | `buffer_path` | `/dev/shm/solstead-buffer` | Pre-event buffer and clip assembly; must be RAM so plaintext never reaches the SSD. |
 | `recipients_path` | `recipients.json` beside `config.json` | Enrolled public keys recordings are sealed to. |
 | `uplink_settings_path` | `uplink.json` beside `config.json` | The owner's preferred uplink. |
+| `sms_to` | none | Phone numbers (`+E.164`) texted when motion opens an event. Needs the three keys below. |
+| `sms_from` | none | The Twilio number texts are sent from (`+E.164`). |
+| `twilio_account_sid`, `twilio_auth_token` | none | The owner's Twilio account (`AC…`) and its auth token. Keep `config.json` mode 0600. |
+| `sms_cooldown_seconds` | `60` | At most one text per kind (person, animal, vehicle, motion) in this many seconds. |
 | `clip_seconds` | `10` | Length of a manual test clip. |
 | `snapshot_width` | `960` | Snapshot width in pixels; height keeps the aspect ratio. |
 | `min_free_bytes` | 2 GiB | Recording pauses below this much free space. |
