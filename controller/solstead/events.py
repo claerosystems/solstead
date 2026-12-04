@@ -204,6 +204,8 @@ class EventRecorder:
         self.last_event_unix: int | None = None
         self.last_error: str | None = None
         self.pending: list[tuple[float, float, str]] = []  # (started, last_activity, trigger)
+        # Called with (started, trigger) when activity opens a new event, e.g. to send an alert.
+        self.on_start: Callable[[float, str], None] | None = None
 
     @property
     def active(self) -> bool:
@@ -214,6 +216,11 @@ class EventRecorder:
         if active:
             if self.started is None:
                 self.started, self.trigger = at, trigger
+                if self.on_start:
+                    try:
+                        self.on_start(at, trigger)
+                    except Exception:  # noqa: BLE001 - an alert must never stop recording
+                        pass
             self.last_activity = max(at, self.last_activity or at)
             self.motion_ended = None
         elif self.started is not None:
