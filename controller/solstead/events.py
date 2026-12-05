@@ -206,6 +206,9 @@ class EventRecorder:
         self.pending: list[tuple[float, float, str]] = []  # (started, last_activity, trigger)
         # Called with (started, trigger) when activity opens a new event, e.g. to send an alert.
         self.on_start: Callable[[float, str], None] | None = None
+        # True while the owner has paused automatic recording: activity is then ignored, so no
+        # event opens (and no alert is sent) and an open one ends after its post-roll.
+        self.paused: Callable[[], bool] = lambda: False
 
     @property
     def active(self) -> bool:
@@ -213,6 +216,8 @@ class EventRecorder:
 
     def motion(self, active: bool, at: float | None = None, trigger: str = "motion") -> None:
         at = self.clock() if at is None else at
+        if active and self.paused():
+            return
         if active:
             if self.started is None:
                 self.started, self.trigger = at, trigger

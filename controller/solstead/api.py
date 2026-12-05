@@ -14,6 +14,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from . import __version__
 from .controller import Unavailable
+from .pause import PauseError
 from .recipients import RecipientsError
 from .sealing import MAX_HEADER, SealingError
 from .telemetry import TelemetryError
@@ -193,6 +194,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, controller.motion_status())
             if self.command == "PUT" and path == "/v1/motion":
                 return self.reply(200, controller.update_motion(self.read_json()))
+            if get and path == "/v1/pause":
+                return self.reply(200, controller.pause.status())
+            if self.command == "PUT" and path == "/v1/pause":
+                return self.reply(200, controller.pause_recording(self.read_json()))
+            if self.command == "DELETE" and path == "/v1/pause":
+                return self.reply(200, controller.resume_recording())
             if get and path == "/v1/timelapse":
                 return self.reply(
                     200, {**controller.timelapse.status(), "days": controller.timelapse.days()}
@@ -300,6 +307,7 @@ class Handler(BaseHTTPRequestHandler):
             TelemetryError,
             ChargerError,
             MotionSettingsError,
+            PauseError,
         ) as error:
             return self.reply(400, {"error": str(error)})
         except Unavailable as error:

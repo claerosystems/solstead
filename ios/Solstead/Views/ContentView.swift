@@ -660,6 +660,9 @@ struct EventsSection: View {
 
     var body: some View {
         Section {
+            if let pause = events.pause {
+                PauseRows(pause: pause)
+            }
             LabeledContent("Detection", value: detectionText)
             if let error = events.cameraError ?? events.lastError {
                 Text(error).foregroundStyle(.red).font(.callout)
@@ -709,6 +712,7 @@ struct EventsSection: View {
     }
 
     private var detectionText: String {
+        if events.pause?.paused == true { return "Paused" }
         if !events.running { return events.reason ?? "Starting" }
         if events.motionActive { return "Activity now, recording" }
         if !events.bufferRunning { return "Camera stream down" }
@@ -718,6 +722,47 @@ struct EventsSection: View {
 
     private func bytes(_ value: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
+    }
+}
+
+/// Pause automatic recording for a set time or until resumed; while paused, when it ends and Resume.
+struct PauseRows: View {
+    @EnvironmentObject private var model: ControllerModel
+    let pause: RecordingPause
+
+    var body: some View {
+        if pause.paused {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(pause.summary(now: context.date), systemImage: "pause.circle.fill")
+                        .foregroundStyle(.orange)
+                    Text(pause.remaining(now: context.date).map { "\($0). Motion won't record or send texts." }
+                         ?? "Motion won't record or send texts.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            .task(id: pause.untilUnix) {
+                // Show recording again once a timed pause runs out, without waiting for a manual refresh.
+                guard let until = pause.until else { return }
+                try? await Task.sleep(for: .seconds(max(until.timeIntervalSinceNow, 0) + 2))
+                if !Task.isCancelled { await model.refresh() }
+            }
+            Button("Resume Now", systemImage: "play.circle") { Task { await model.resumeRecording() } }
+            pauseMenu(title: "Change Pause")
+        } else {
+            pauseMenu(title: "Pause Automatic Recording")
+        }
+    }
+
+    private func pauseMenu(title: String) -> some View {
+        Menu {
+            ForEach(RecordingPause.Length.allCases) { length in
+                Button(length.label) { Task { await model.pauseRecording(length) } }
+            }
+        } label: {
+            Label(title, systemImage: "pause.circle")
+        }
     }
 }
 
