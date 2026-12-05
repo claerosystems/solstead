@@ -64,6 +64,8 @@ class Config:
     uplink_settings_path: Path | None = None
     # Owner-drawn motion areas and shadow filtering, beside config.json.
     motion_settings_path: Path | None = None
+    # The owner's pause of automatic recording and its end time, beside config.json.
+    pause_path: Path | None = None
     # A small stream the controller checks motion on; unset uses camera_live_url, then camera_url.
     camera_motion_url: str | None = None
     # Person/vehicle recognition model (deploy/fetch-model.sh puts it beside config.json).
@@ -202,6 +204,7 @@ class Config:
             motion_settings_path=(
                 Path(data["motion_settings_path"]) if data.get("motion_settings_path") else None
             ),
+            pause_path=Path(data["pause_path"]) if data.get("pause_path") else None,
             camera_motion_url=motion_url,
             recognition_model_path=(
                 Path(data["recognition_model_path"]) if data.get("recognition_model_path") else None
@@ -242,6 +245,7 @@ class Config:
         data["motion_settings_path"] = data.get("motion_settings_path") or str(
             path.with_name("motion.json")
         )
+        data["pause_path"] = data.get("pause_path") or str(path.with_name("pause.json"))
         data["recognition_model_path"] = data.get("recognition_model_path") or str(
             path.with_name("ssd_mobilenet_v1_12.onnx")
         )
@@ -252,7 +256,7 @@ class Config:
         for key in (
             "storage_path", "tls_cert", "tls_key", "settings_path", "buffer_path",
             "recipients_path", "telemetry_settings_path", "charger_settings_path",
-            "uplink_settings_path", "motion_settings_path", "recognition_model_path",
+            "uplink_settings_path", "motion_settings_path", "recognition_model_path", "pause_path",
         ):  # fmt: skip
             if data[key] is not None:
                 data[key] = str(data[key])

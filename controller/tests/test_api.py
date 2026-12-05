@@ -394,3 +394,25 @@ def test_motion_areas_round_trip(api, config):
     assert response.status == 400 and "corner points" in body["error"]
     response, body = call(api, "GET", "/v1/status")
     assert "motion_check" in json.loads(body)["events"]
+
+
+def test_pause_and_resume_automatic_recording(api, config):
+    response, body = call(api, "GET", "/v1/pause")
+    assert response.status == 200 and json.loads(body)["paused"] is False
+    response, body = put_json(api, "/v1/pause", {"minutes": 60})
+    assert response.status == 200 and body["paused"] is True
+    assert 3590 <= body["remaining_seconds"] <= 3600
+    assert json.loads(config.pause_path.read_text())["paused"] is True
+    response, body = call(api, "GET", "/v1/status")
+    assert json.loads(body)["events"]["pause"]["paused"] is True
+    assert api.controller.recorder.paused()
+    response, body = put_json(api, "/v1/pause", {"minutes": None})
+    assert response.status == 200 and body["until_unix"] is None
+    response, body = put_json(api, "/v1/pause", {"minutes": 0})
+    assert response.status == 400 and "minutes" in body["error"]
+    response, body = call(api, "DELETE", "/v1/pause")
+    assert response.status == 200 and json.loads(body)["paused"] is False
+    assert not config.pause_path.exists() and not api.controller.recorder.paused()
+    messages = [e["message"] for e in api.controller.health.recent(10, "info")]
+    assert "Automatic recording paused until resumed" in messages
+    assert "Automatic recording resumed by the owner" in messages

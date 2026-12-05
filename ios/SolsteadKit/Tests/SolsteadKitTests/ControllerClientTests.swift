@@ -259,4 +259,45 @@ final class ControllerClientTests: XCTestCase {
             XCTAssertEqual(error as? ControllerError, .controller("NetworkManager refused the change.", status: 503))
         }
     }
+
+    func testPauseRecordingSendsMinutes() async throws {
+        transport.responses = [(200, Data(#"{"paused": true, "since_unix": 1800000000, "until_unix": 1800001800, "remaining_seconds": 1800}"#.utf8))]
+        let pause = try await client.pauseRecording(.thirtyMinutes)
+        XCTAssertTrue(pause.paused)
+        XCTAssertEqual(pause.until, Date(timeIntervalSince1970: 1_800_001_800))
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(request.httpMethod, "PUT")
+        XCTAssertEqual(request.url?.path, "/v1/pause")
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Int]
+        XCTAssertEqual(body, ["minutes": 30])
+    }
+
+    func testPauseUntilResumedSendsNull() async throws {
+        transport.responses = [(200, Data(#"{"paused": true, "since_unix": 1800000000, "until_unix": null, "remaining_seconds": null}"#.utf8))]
+        let pause = try await client.pauseRecording(.untilResumed)
+        XCTAssertNil(pause.until)
+        let body = try XCTUnwrap(transport.requests.first?.httpBody)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), #"{"minutes":null}"#)
+    }
+
+    func testResumeRecording() async throws {
+        transport.responses = [(200, Data(#"{"paused": false, "since_unix": null, "until_unix": null, "remaining_seconds": null}"#.utf8))]
+        let pause = try await client.resumeRecording()
+        XCTAssertFalse(pause.paused)
+        XCTAssertEqual(transport.requests.first?.httpMethod, "DELETE")
+        XCTAssertEqual(transport.requests.first?.url?.path, "/v1/pause")
+    }
+
+    func testPauseWording() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let timed = RecordingPause(paused: true, untilUnix: 1_800_000_000 + 299)
+        XCTAssertEqual(timed.remaining(now: now), "4:59 left")
+        XCTAssertEqual(RecordingPause(paused: true, untilUnix: 1_800_000_000 + 3_750).remaining(now: now), "1:02:30 left")
+        XCTAssertEqual(RecordingPause(paused: true, untilUnix: 1_800_000_000 + 86_400).remaining(now: now), "24 h 0 min left")
+        XCTAssertEqual(RecordingPause(paused: true).summary(now: now, calendar: calendar), "Paused until you resume")
+        XCTAssertNil(RecordingPause(paused: true).remaining(now: now))
+        XCTAssertEqual(RecordingPause(paused: false).summary(now: now), "Recording automatically")
+    }
 }

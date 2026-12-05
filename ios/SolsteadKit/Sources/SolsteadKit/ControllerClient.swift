@@ -213,6 +213,17 @@ public struct ControllerClient: Sendable {
         return try decode(NetworkStatus.self, from: await request("v1/network", method: "PUT", body: body))
     }
 
+    /// Pauses automatic recording (and motion texts) for `length`, replacing any pause in effect.
+    public func pauseRecording(_ length: RecordingPause.Length) async throws -> RecordingPause {
+        let body = try ControllerJSONEncoder.encoder.encode(PauseRequest(length))
+        return try decode(RecordingPause.self, from: await request("v1/pause", method: "PUT", body: body))
+    }
+
+    /// Resumes automatic recording now.
+    public func resumeRecording() async throws -> RecordingPause {
+        try decode(RecordingPause.self, from: await request("v1/pause", method: "DELETE"))
+    }
+
     /// The controller's health log, newest first. `minimumLevel` is info, warning or error.
     public func health(minimumLevel: String = "info", limit: Int = 100) async throws -> [HealthEntry] {
         try decode(HealthList.self, from: await request("v1/health?level=\(minimumLevel)&limit=\(limit)")).entries

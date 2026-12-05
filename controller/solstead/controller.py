@@ -20,6 +20,8 @@ from .live import LiveStream
 from .motion import MotionWatcher
 from .network import Failover, Network, read_network, read_routes
 from .onvif import PullPointClient
+from .pause import RecordingPause
+from .pause import parse as parse_pause
 from .recipients import RecipientStore
 from .recipients import parse as parse_recipients
 from .recognition import Recognizer
@@ -99,6 +101,8 @@ class Controller:
             config.event_hold_seconds, config.event_max_seconds,
         )  # fmt: skip
         self.motion_settings = load_motion_settings(config.motion_settings_path)
+        self.pause = RecordingPause(config.pause_path)
+        self.recorder.paused = lambda: self.pause.paused
         self.gate = MotionGate(self.recorder, hold_seconds=config.event_hold_seconds,
                                lookback=config.event_pre_seconds)  # fmt: skip
         self.verifier = MotionVerifier(
@@ -232,6 +236,8 @@ class Controller:
             self._check_charger()
             self._check_network()
             self.telemetry.tick()
+            if self.pause.expired():
+                self.health.record("info", "events", "Pause ended; automatic recording resumed")
             if self.config.events_enabled:
                 self._ensure_events()
             self._poll_incidents()
@@ -511,6 +517,7 @@ class Controller:
             "used_bytes": 0,
             "allocation_bytes": self.config.events_allocation_bytes,
             "text_alerts": self.alerts.status(),
+            "pause": self.pause.status(),
         }
         try:
             age = self.buffer.newest_age()
@@ -630,6 +637,28 @@ class Controller:
                else "recognition off"),
         )  # fmt: skip
         return self.motion_status()
+
+    def pause_recording(self, body: object) -> dict:
+        """The owner paused automatic recording (and with it motion texts) for a while."""
+        minutes = parse_pause(body)
+        status = self.pause.pause(minutes)
+        if minutes is None:
+            length = "until resumed"
+        elif minutes % 1440 == 0:
+            days = minutes // 1440
+            length = f"for {days} day{'s' if days != 1 else ''}"
+        elif minutes % 60 == 0:
+            hours = minutes // 60
+            length = f"for {hours} hour{'s' if hours != 1 else ''}"
+        else:
+            length = f"for {minutes} minute{'s' if minutes != 1 else ''}"
+        self.health.record("info", "events", f"Automatic recording paused {length}")
+        return status
+
+    def resume_recording(self) -> dict:
+        if self.pause.resume():
+            self.health.record("info", "events", "Automatic recording resumed by the owner")
+        return self.pause.status()
 
     def update_telemetry(self, changes: dict) -> dict:
         """The owner changed how long telemetry is kept; shortening deletes older days now."""

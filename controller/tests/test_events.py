@@ -114,6 +114,39 @@ def test_repeated_activity_extends_one_event(tmp_path):
     assert events[0].ended_unix - events[0].started_unix == 20
 
 
+def test_paused_recorder_opens_no_event_and_sends_no_alert(tmp_path):
+    s = Scenario(tmp_path)
+    s.fill_buffer(s.now)
+    paused, alerts = [True], []
+    s.recorder.paused = lambda: paused[0]
+    s.recorder.on_start = lambda at, trigger: alerts.append(at)
+    s.recorder.motion(True, s.now)
+    events = []
+    for _ in range(12):
+        events += s.advance(5)
+    assert events == [] and alerts == [] and not s.recorder.active
+    paused[0] = False
+    s.recorder.motion(True, s.now)
+    assert s.recorder.active and len(alerts) == 1
+
+
+def test_pausing_mid_event_lets_it_finish(tmp_path):
+    s = Scenario(tmp_path)
+    s.fill_buffer(s.now)
+    paused = [False]
+    s.recorder.paused = lambda: paused[0]
+    s.recorder.motion(True, s.now)
+    s.advance(5)
+    paused[0] = True
+    events = []
+    for _ in range(12):
+        s.recorder.motion(True, s.now)  # still moving, but no longer extends the event
+        events += s.advance(5)
+    # Activity after the pause does not extend the event; the hold ends it as usual.
+    assert len(events) == 1
+    assert events[0].ended_unix - events[0].started_unix == 10
+
+
 def test_on_only_camera_ends_after_hold(tmp_path):
     s = Scenario(tmp_path)
     s.fill_buffer(s.now)

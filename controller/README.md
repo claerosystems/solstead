@@ -18,6 +18,7 @@ The service that runs on the Raspberry Pi inside the controller. The standard li
 | `solstead/recognition.py` | Person, vehicle and animal detection (onnxruntime) for motion checking. |
 | `solstead/alerts.py` | Text alerts through the cellular modem (Twilio as optional fallback) when motion opens an event. |
 | `solstead/zones.py` | The owner's motion areas and shadow settings (`motion.json`). |
+| `solstead/pause.py` | The owner's pause of automatic recording and motion texts, with its end time (`pause.json`). |
 | `solstead/events.py` | Event recorder state machine and the size-capped events allocation. |
 | `solstead/clips.py` | Assembles a clip from buffered segments with ffmpeg's concat demuxer. |
 | `solstead/sealing.py` | Seals files to public keys in the age v1 format (X25519, ChaCha20-Poly1305). |
@@ -295,6 +296,7 @@ The bench fake camera is an MPEG-TS stream over HTTP; real cameras use `rtsp://`
 | `camera_live_url` | none | Lower-resolution stream for live view; falls back to `camera_url`. |
 | `camera_motion_url` | none | Small stream the controller checks motion on; falls back to `camera_live_url`, then `camera_url`. |
 | `motion_settings_path` | `motion.json` beside `config.json` | Owner-drawn motion areas, shadow filtering and sensitivity. |
+| `pause_path` | `pause.json` beside `config.json` | Whether automatic recording is paused and until when; absent means recording. |
 | `recognition_model_path` | `ssd_mobilenet_v1_12.onnx` beside `config.json` | Person, vehicle and animal detector used by motion checking. |
 | `live_segment_seconds`, `live_idle_seconds` | `1`, `20` | HLS segment length and how long live view survives without a viewer. |
 | `live_path` | `/dev/shm/solstead-live` | Where live segments are written; should be RAM. |
@@ -337,6 +339,9 @@ All requests need `Authorization: Bearer <api_token>`. Responses are JSON unless
 | `PUT /v1/network` | `{"preferred": "wifi"\|"cellular"}`: make that link carry traffic while the other stands by. Returns the network block, re-read after the change. 400 for another value, 409 if that link has no NetworkManager connection, 503 if NetworkManager refuses or is missing. |
 | `GET /v1/motion` | `{zones: [{name, points: [[x, y], …]}], ignore_shadows, sensitivity, verify, recognize, objects, check: {…}}`. Points are fractions of the picture, (0, 0) top left. `check` reports whether checking is running, what it sees now, confirmed, ignored and passed-through counts, and `recognition` (available, reason, runs, inference time, last kind and score). |
 | `PUT /v1/motion` | Change any of `zones` (up to 8 areas of 3–16 points), `ignore_shadows`, `sensitivity` (`low`, `medium`, `high`), `recognize`, `objects` (one or more of `person`, `vehicle`, `animal`) and `verify` (false records every camera report unchecked). Applied at once and saved to `motion.json`. 400 if invalid. |
+| `GET /v1/pause` | `{paused, since_unix, until_unix, remaining_seconds}`; `until_unix` and `remaining_seconds` are null for a pause until resumed. Also in the status as `events.pause`. |
+| `PUT /v1/pause` | `{"minutes": N}` (1 to 43200) or `{"minutes": null}` (until resumed): stop motion from opening events, so no clips are recorded and no motion texts are sent. An open event finishes; manual recordings, live view and the time-lapse carry on. Replaces any pause in effect and is saved to `pause.json`, so it survives a reboot. 400 for another length. |
+| `DELETE /v1/pause` | Resume automatic recording now. Returns the pause block. |
 | `GET /v1/timelapse` | Settings, counts, estimated retention, and the list of days with frames (`date`, `frames`, `bytes`, `encrypted_frames`). |
 | `PUT /v1/timelapse` | Change `enabled`, `interval_seconds`, `window` (and `width`, `allocation_bytes`, `export_fps`); JSON body. |
 | `GET /v1/timelapse/{date}` | That day's frames (`day`, `name`, `unix`, `size_bytes`, `encrypted`). |

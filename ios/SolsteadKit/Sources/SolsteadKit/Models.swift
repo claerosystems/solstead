@@ -30,6 +30,8 @@ public struct ControllerStatus: Decodable, Equatable, Sendable {
         public let count: Int
         public let usedBytes: Int64
         public let allocationBytes: Int64
+        /// Absent from controllers older than the one that added pausing.
+        public let pause: RecordingPause?
     }
 
     public let name: String
