@@ -37,6 +37,9 @@ class Config:
     camera_user: str = ""
     camera_password: str = ""
     motion_topics: tuple[str, ...] = ("Motion",)
+    # "infrared": the controller keeps the camera's white lights off so night vision is infrared
+    # only (VIGI web API, same account as ONVIF). "camera": leave lighting to the camera's settings.
+    camera_night_light: str = "infrared"
     event_pre_seconds: int = 10
     event_post_seconds: int = 30
     event_hold_seconds: int = 10
@@ -88,6 +91,12 @@ class Config:
         return SmsSettings(self.sms_to, self.sms_cooldown_seconds, self.sms_via_modem, twilio)
 
     @property
+    def night_light_managed(self) -> bool:
+        return bool(
+            self.camera_night_light == "infrared" and self.camera_onvif_url and self.camera_user
+        )
+
+    @property
     def events_enabled(self) -> bool:
         return bool(self.camera_url and self.camera_onvif_url)
 
@@ -129,6 +138,9 @@ class Config:
             value = data.get(key)
             if value is not None and (not isinstance(value, int) or not low <= value <= high):
                 raise ConfigError(f"{key} must be an integer between {low} and {high}")
+        night_light = data.get("camera_night_light", "infrared")
+        if night_light not in ("infrared", "camera"):
+            raise ConfigError('camera_night_light must be "infrared" or "camera"')
         topics = data.get("motion_topics", ["Motion"])
         if not isinstance(topics, list) or not all(isinstance(t, str) and t for t in topics):
             raise ConfigError("motion_topics must be a list of strings")
@@ -174,6 +186,7 @@ class Config:
             camera_user=str(data.get("camera_user", "")),
             camera_password=str(data.get("camera_password", "")),
             motion_topics=tuple(topics),
+            camera_night_light=night_light,
             event_pre_seconds=int(data.get("event_pre_seconds", 10)),
             event_post_seconds=int(data.get("event_post_seconds", 30)),
             event_hold_seconds=int(data.get("event_hold_seconds", 10)),
