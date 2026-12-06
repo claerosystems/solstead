@@ -7,6 +7,7 @@ import shutil
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import __version__
 from .alerts import SmsAlerter
@@ -16,6 +17,7 @@ from .clips import ClipError, assemble
 from .config import Config
 from .events import Event, EventRecorder, EventStore
 from .health import HealthLog
+from .lighting import CameraLights, NightLights
 from .live import LiveStream
 from .motion import MotionWatcher
 from .network import Failover, Network, read_network, read_routes
@@ -144,6 +146,13 @@ class Controller:
             guard=self._storage_ok, synced=clock_synchronized,
         )  # fmt: skip
         self.charger = charger or Charger(config.charger_settings_path)
+        self.night_lights: NightLights | None = None
+        if config.night_light_managed:
+            host = urlsplit(config.camera_onvif_url).hostname
+            self.night_lights = NightLights(
+                CameraLights(host, config.camera_user, config.camera_password),
+                self.health.record,
+            )
         self.started = time.monotonic()
         self.last_camera_ok: int | None = None
         self.events_running = False
@@ -204,6 +213,8 @@ class Controller:
         )
         self._failover_thread.start()
         self.charger.start()
+        if self.night_lights:
+            self.night_lights.start()
         self._apply_uplink()
 
     def _apply_uplink(self) -> None:
@@ -225,6 +236,8 @@ class Controller:
             self._failover_thread.join(5)
             self._failover_thread = None
         self.charger.stop()
+        if self.night_lights:
+            self.night_lights.stop()
         self._stop_events()
         self.live.stop()
 
@@ -539,6 +552,7 @@ class Controller:
             "camera": {
                 "configured": self.camera.configured,
                 "last_success_unix": self.last_camera_ok,
+                "lights": self.night_lights.status() if self.night_lights else None,
             },
             "events": self.events_status(),
             "live": self.live.status(),

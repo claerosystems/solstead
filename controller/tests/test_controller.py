@@ -13,7 +13,7 @@ def test_status_shape(config, ffmpeg):
     status = make(config, ffmpeg).status()
     assert status["name"] == "Solstead"
     assert status["storage"]["ready"] is True
-    assert status["camera"] == {"configured": True, "last_success_unix": None}
+    assert status["camera"] == {"configured": True, "last_success_unix": None, "lights": None}
     assert status["recording_mode"] == "manual" and status["remote_access"] is False
     assert "temperature_c" in status and status["uptime_seconds"] >= 0
 

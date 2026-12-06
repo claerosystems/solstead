@@ -14,6 +14,7 @@ The service that runs on the Raspberry Pi inside the controller. The standard li
 | `solstead/buffer.py` | Continuous pre-event buffer: ffmpeg writes 2-second MPEG-TS segments, the last minute is kept. |
 | `solstead/onvif.py` | Minimal ONVIF pull-point client for the camera's motion events (WS-UsernameToken auth). |
 | `solstead/motion.py` | Background thread that subscribes, pulls, renews and feeds the recorder. |
+| `solstead/lighting.py` | Keeps the camera's white lights off at night (infrared only) through the VIGI web API. |
 | `solstead/verifier.py` | Checks the camera's motion reports on a small stream: motion areas, shadows, lighting changes. |
 | `solstead/recognition.py` | Person, vehicle and animal detection (onnxruntime) for motion checking. |
 | `solstead/alerts.py` | Text alerts through the cellular modem (Twilio as optional fallback) when motion opens an event. |
@@ -287,6 +288,7 @@ The bench fake camera is an MPEG-TS stream over HTTP; real cameras use `rtsp://`
 | `camera_url` | none | `rtsp://` stream URL including any camera credentials (`http://` MPEG-TS also accepted). |
 | `camera_onvif_url` | none | ONVIF event service, e.g. `http://camera:2020/onvif/device_service`. Enables event recording. |
 | `camera_user`, `camera_password` | empty | ONVIF credentials (WS-UsernameToken digest). |
+| `camera_night_light` | `infrared` | `infrared`: the controller keeps the camera's white lights off so it uses infrared only at night, checking every 30 minutes through the VIGI web API with `camera_user`/`camera_password`. `camera`: leave lighting to the camera's own settings. |
 | `motion_topics` | `["Motion"]` | Substrings an ONVIF topic must contain to count as motion. |
 | `event_pre_seconds`, `event_post_seconds` | `10`, `30` | Footage kept before first and after last activity. |
 | `event_hold_seconds` | `10` | Assumed activity length after an "on" report when the camera never reports "off". |
