@@ -142,3 +142,56 @@ def test_config_night_light():
     assert not Config.from_dict(GOOD).night_light_managed
     with pytest.raises(ConfigError):
         Config.from_dict({**GOOD, "camera_night_light": "white"})
+
+
+class FakeResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def read(self):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_default_poster_reads_the_body_of_a_401(monkeypatch):
+    import io
+    import json
+    import urllib.error
+
+    from solstead import lighting
+
+    handshake = {"error_code": -40401, "data": {"code": -40407, "nonce": "N1", "key": PUBLIC}}
+
+    def urlopen(request, timeout, context):
+        if b"get_encrypt_info" in request.data:
+            raise urllib.error.HTTPError(
+                request.full_url,
+                401,
+                "Unauthorized",
+                {},
+                io.BytesIO(json.dumps(handshake).encode()),
+            )
+        raise urllib.error.HTTPError(request.full_url, 500, "Error", {}, io.BytesIO(b"<html>"))
+
+    monkeypatch.setattr(lighting.urllib.request, "urlopen", urlopen)
+    url = "https://192.168.0.127/"
+    assert (
+        lighting.default_poster(url, {"user_management": {"get_encrypt_info": None}}, 1)
+        == handshake
+    )
+    with pytest.raises(LightsError, match="HTTP 500"):
+        lighting.default_poster(url, {"method": "do"}, 1)
+
+
+def test_default_poster_returns_json(monkeypatch):
+    from solstead import lighting
+
+    monkeypatch.setattr(
+        lighting.urllib.request, "urlopen", lambda *a, **k: FakeResponse(b'{"error_code": 0}')
+    )
+    assert lighting.default_poster("https://cam/", {}, 1) == {"error_code": 0}

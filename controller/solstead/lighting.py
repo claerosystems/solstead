@@ -69,6 +69,14 @@ def default_poster(url: str, payload: dict, timeout: float) -> dict:
         with urllib.request.urlopen(request, timeout=timeout, context=camera_context()) as resp:
             return json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as error:
+        # The camera answers its login handshake (and a refused login) with HTTP 401 whose JSON
+        # body is the real answer, so read it; callers judge success by its error_code.
+        try:
+            answer = json.loads(error.read() or b"")
+        except (ValueError, OSError):
+            answer = None
+        if isinstance(answer, dict):
+            return answer
         raise LightsError(f"Camera answered HTTP {error.code}") from None
     except (urllib.error.URLError, OSError, TimeoutError, ValueError) as error:
         raise LightsError(f"Camera unreachable: {type(error).__name__}") from None
