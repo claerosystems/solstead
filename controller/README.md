@@ -226,9 +226,22 @@ The controller is meant to run for weeks without a visit, so it watches itself:
   charger and gives its advertisement key (`PUT /v1/charger`, kept in `charger.json` beside
   `config.json`, mode 0600), every 10 s the latest reading adds battery voltage and current,
   solar watts, load-output watts and charge state to telemetry, and telemetry history gains daily
-  harvested and used watt-hours. The health log records the charger going quiet for 5 minutes,
-  charger errors, and the battery falling below 12.0 V (cleared above 12.6 V). If the Pi's
-  Bluetooth is switched off, `rfkill unblock bluetooth` turns it on.
+  harvested and used watt-hours. The health log records the charger going quiet for 5 minutes
+  and charger errors. If the Pi's Bluetooth is switched off, `rfkill unblock bluetooth` turns it
+  on.
+- **Battery state of charge.** `battery_chemistry` (`"lifepo4"`, the default, or `"agm"`) and
+  `battery_capacity_ah` (default 100) in `config.json` describe the battery. Every load is on the
+  Victron's load output, so its battery current is the battery's net current, and the controller
+  counts amp-hours from it (`battery.py`). The count is anchored at 100% when the charger reaches
+  float, and from the resting voltage (5 minutes without charging) where the curve is steep: at
+  or below about 20% (12.9 V) or above 99% for LiFePO4. Between about 13.0 and 13.3 V a
+  LiFePO4 battery's voltage says little, so until the count is anchored the estimate is a range
+  (`soc_low`..`soc_high`, e.g. 40–70% at 13.15 V) and is withheld while charging. The count
+  survives a service restart (`battery.json` beside `config.json`) but not a reboot, since the
+  Pi may have been off while the battery charged. The estimate is in `status` and `/v1/charger`
+  as `battery`, and the counted percentage goes to telemetry as `battery_soc`. The health log
+  records the battery low (LiFePO4 at or below 20%; AGM 25%, about 12.0 V), nearly empty (below
+  12.2 V while discharging; AGM 11.9 V) and recovered (40%; AGM 85%).
 - **Preferred link.** With both Wi-Fi and cellular set up, the owner picks which one carries
   traffic (`PUT /v1/network {"preferred": "wifi"|"cellular"}`). Both stay connected: the
   controller sets `ipv4.route-metric` to 600 on the preferred link's NetworkManager profiles

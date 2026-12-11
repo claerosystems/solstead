@@ -87,3 +87,22 @@ def test_event_settings():
 def test_bad_event_settings(bad):
     with pytest.raises(ConfigError):
         Config.from_dict({**GOOD, **bad})
+
+
+def test_battery_settings(tmp_path):
+    config = Config.from_dict(GOOD)
+    assert (config.battery_chemistry, config.battery_capacity_ah) == ("lifepo4", 100.0)
+    agm = Config.from_dict({**GOOD, "battery_chemistry": "agm", "battery_capacity_ah": 72})
+    assert (agm.battery_chemistry, agm.battery_capacity_ah) == ("agm", 72.0)
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(GOOD))
+    assert Config.load(path).battery_state_path == tmp_path / "battery.json"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"battery_chemistry": "gel"}, {"battery_capacity_ah": 0}, {"battery_capacity_ah": "100"}],
+)
+def test_bad_battery_settings(bad):
+    with pytest.raises(ConfigError, match="battery"):
+        Config.from_dict({**GOOD, **bad})

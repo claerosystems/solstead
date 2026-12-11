@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from . import __version__
 from .alerts import SmsAlerter
+from .battery import Battery
 from .buffer import SegmentBuffer
 from .camera import Camera, CameraError
 from .clips import ClipError, assemble
@@ -48,10 +49,6 @@ CHARGER_CHECK_SECONDS = 10
 NETWORK_CHECK_SECONDS = 30
 CHARGER_FRESH_SECONDS = 30  # an older reading is not added to telemetry
 CHARGER_LOST_SECONDS = 300
-# 12 V battery: warn below LOW, all clear again above RECOVERED (both lead-acid and LiFePO4 are
-# well discharged at 12.0 V; the charger's own load disconnect is the real protection).
-BATTERY_LOW_V = 12.0
-BATTERY_RECOVERED_V = 12.6
 CLOCK_SANITY_UNIX = 1767225600  # 2026-01-01: earlier than this and the clock is not set
 # systemd-timesyncd creates this once NTP has set the clock since boot.
 TIMESYNC_MARKER = Path("/run/systemd/timesync/synchronized")
@@ -146,6 +143,9 @@ class Controller:
             guard=self._storage_ok, synced=clock_synchronized,
         )  # fmt: skip
         self.charger = charger or Charger(config.charger_settings_path)
+        self.battery = Battery(
+            config.battery_chemistry, config.battery_capacity_ah, config.battery_state_path
+        )
         self.night_lights: NightLights | None = None
         if config.night_light_managed:
             host = urlsplit(config.camera_onvif_url).hostname
@@ -168,6 +168,7 @@ class Controller:
         self._last_network_check = 0.0
         self._charger_heard = False
         self._battery_low = False
+        self._battery_critical = False
         self._charger_error = 0
         self.thermal = Thermal(temperature_c=None)
         self.thermal_reader = read_thermal
@@ -399,19 +400,10 @@ class Controller:
             self.health.record("info", "charger", f"Reading solar charger {name}")
         self.telemetry.add(
             battery_v=reading.battery_v, battery_a=reading.battery_a, solar_w=reading.solar_w,
-            load_w=reading.load_w, charge_state=reading.state,
+            load_w=reading.load_w, charge_state=reading.state, battery_soc=self.battery.soc,
         )  # fmt: skip
-        volts = reading.battery_v
-        if volts is not None and volts < BATTERY_LOW_V and not self._battery_low:
-            self._battery_low = True
-            self.health.record(
-                "warning", "battery", f"Battery low at {volts:.2f} V", battery_v=volts
-            )
-        elif volts is not None and volts >= BATTERY_RECOVERED_V and self._battery_low:
-            self._battery_low = False
-            self.health.record(
-                "info", "battery", f"Battery recovered to {volts:.2f} V", battery_v=volts
-            )
+        self.battery.update(reading.battery_v, reading.battery_a, reading.state)
+        self._check_battery()
         if reading.error != self._charger_error:
             if reading.error:
                 self.health.record(
@@ -422,8 +414,49 @@ class Controller:
                 self.health.record("info", "charger", "Solar charger error cleared")
             self._charger_error = reading.error
 
+    def _check_battery(self) -> None:
+        """Log the battery running low (by state of charge, so a flat LiFePO4 curve is read
+        properly), nearly empty (by voltage, whatever the estimate says), and recovering."""
+        battery = self.battery
+        profile = battery.profile
+        estimate = battery.estimate()
+        soc, volts, amps = estimate["soc_percent"], battery.volts, battery.amps
+        about = (
+            f"about {soc}%"
+            if estimate["method"] == "counted"
+            else (f"{estimate['soc_low']}–{estimate['soc_high']}%")
+        )
+        if soc is not None and soc <= profile.low_soc and not self._battery_low:
+            self._battery_low = True
+            self.health.record(
+                "warning", "battery", f"Battery low: {about} at {volts:.2f} V",
+                battery_v=volts, soc=soc,
+            )  # fmt: skip
+        discharging = amps is None or amps <= 0.1
+        if (
+            volts is not None and discharging and volts < profile.critical_v
+            and not self._battery_critical
+        ):  # fmt: skip
+            self._battery_critical = True
+            self._battery_low = True
+            self.health.record(
+                "error", "battery",
+                f"Battery nearly empty at {volts:.2f} V; the Pi will lose power when the "
+                "charger's load output switches off",
+                battery_v=volts,
+            )  # fmt: skip
+        if soc is not None and soc >= profile.recovered_soc and self._battery_low:
+            self._battery_low = self._battery_critical = False
+            self.health.record(
+                "info", "battery", f"Battery recovered: {about} at {volts:.2f} V",
+                battery_v=volts, soc=soc,
+            )  # fmt: skip
+
     def charger_status(self) -> dict:
-        return {**self.charger.status(), "seen": self.charger.seen()}
+        return {
+            **self.charger.status(), "seen": self.charger.seen(),
+            "battery": self.battery.estimate(),
+        }  # fmt: skip
 
     def choose_charger(self, changes: dict) -> dict:
         settings = self.charger.choose(changes.get("address"), changes.get("key"))
@@ -560,6 +593,7 @@ class Controller:
             "encryption": self.encryption_status(),
             "telemetry": self.telemetry.status(),
             "charger": self.charger.status(),
+            "battery": self.battery.estimate(),
             "network": self.network_status(),
             "health": {
                 "clock_ok": clock_ok(),

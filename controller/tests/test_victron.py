@@ -136,9 +136,12 @@ def test_controller_logs_charger_and_battery(config, ffmpeg):
     controller = Controller(config, camera=Camera(config.camera_url, runner=ffmpeg))
     charger = controller.charger
     clock = [time.time()]
+    mono = [1000.0]
     charger.clock = lambda: clock[0]
+    controller.battery.clock = lambda: mono[0]
 
-    def hear(**values):
+    def hear(after=10, **values):
+        mono[0] += after
         charger.handle(ADDRESS, "SmartSolar", -60, broadcast(plain(**values)))
         controller._last_charger_check = 0.0
         controller._check_charger()
@@ -147,21 +150,28 @@ def test_controller_logs_charger_and_battery(config, ffmpeg):
     controller._check_charger()
     assert controller.health.recent() == []  # no charger chosen yet
     charger.choose(ADDRESS, KEY.hex())
-    hear(volts=12.4)
-    hear(volts=11.9)
-    hear(volts=12.3)  # still low until it passes 12.6
-    hear(volts=12.7, error=17)
-    hear(volts=12.7)
+    hear(volts=13.15, amps=-0.8)
+    hear(after=400, volts=13.15, amps=-0.8)  # flat part of the curve: a range, no alert
+    estimate = controller.charger_status()["battery"]
+    assert estimate["method"] == "voltage"
+    assert estimate["soc_low"] < estimate["soc_percent"] < estimate["soc_high"]
+    hear(after=400, volts=12.86, amps=-0.8)  # the knee: anchors the count
+    hear(volts=12.1, amps=-0.8)
+    hear(volts=13.6, amps=8.0, error=17)  # charging is not a recovery
+    hear(volts=13.5, amps=1.0, state=5)  # float: full
     clock[0] += 400
     controller._last_charger_check = 0.0
     controller._check_charger()
     messages = [e["message"] for e in reversed(controller.health.recent())]
     assert messages == [
         "Reading solar charger SmartSolar",
-        "Battery low at 11.90 V",
-        "Battery recovered to 12.70 V",
+        "Battery low: about 19% at 12.86 V",
+        "Battery nearly empty at 12.10 V; the Pi will lose power when the charger's load "
+        "output switches off",
         "Solar charger reports error 17",
+        "Battery recovered: about 100% at 13.50 V",
         "Solar charger error cleared",
         "Solar charger not heard for 5 minutes",
     ]
+    assert controller.status()["battery"]["method"] == "counted"
     assert controller.status()["charger"]["configured"] is True

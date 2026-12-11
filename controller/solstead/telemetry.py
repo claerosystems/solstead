@@ -39,6 +39,7 @@ FIELDS: dict[str, tuple[str, str]] = {
     "battery_v": ("battery_v", "mean"),
     "battery_v_min": ("battery_v", "min"),
     "battery_a": ("battery_a", "mean"),
+    "battery_soc": ("battery_soc", "mean"),  # counted state of charge, percent
     "solar_w": ("solar_w", "mean"),
     "load_w": ("load_w", "mean"),
     "charge_state": ("charge_state", "last"),

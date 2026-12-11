@@ -63,6 +63,11 @@ class Config:
     telemetry_settings_path: Path | None = None
     # The owner's Victron solar charger and its Instant Readout key (mode 0600), beside config.json.
     charger_settings_path: Path | None = None
+    # The battery behind the solar charger: "lifepo4" or "agm", and its rated amp-hours.
+    battery_chemistry: str = "lifepo4"
+    battery_capacity_ah: float = 100.0
+    # The battery's counted state of charge, beside config.json.
+    battery_state_path: Path | None = None
     # The owner's preferred uplink (Wi-Fi or cellular), beside config.json.
     uplink_settings_path: Path | None = None
     # Owner-drawn motion areas and shadow filtering, beside config.json.
@@ -141,6 +146,17 @@ class Config:
         night_light = data.get("camera_night_light", "infrared")
         if night_light not in ("infrared", "camera"):
             raise ConfigError('camera_night_light must be "infrared" or "camera"')
+        chemistry = data.get("battery_chemistry", "lifepo4")
+        if chemistry not in ("lifepo4", "agm"):
+            raise ConfigError('battery_chemistry must be "lifepo4" or "agm"')
+        capacity_ah = data.get("battery_capacity_ah", 100)
+        if (
+            isinstance(capacity_ah, bool)
+            or not isinstance(capacity_ah, int | float)
+            or not 1 <= capacity_ah <= 2000
+        ):
+            raise ConfigError("battery_capacity_ah must be a number of amp-hours, 1 to 2000")
+        capacity_ah = float(capacity_ah)
         topics = data.get("motion_topics", ["Motion"])
         if not isinstance(topics, list) or not all(isinstance(t, str) and t for t in topics):
             raise ConfigError("motion_topics must be a list of strings")
@@ -214,6 +230,11 @@ class Config:
             uplink_settings_path=(
                 Path(data["uplink_settings_path"]) if data.get("uplink_settings_path") else None
             ),
+            battery_chemistry=chemistry,
+            battery_capacity_ah=capacity_ah,
+            battery_state_path=(
+                Path(data["battery_state_path"]) if data.get("battery_state_path") else None
+            ),
             motion_settings_path=(
                 Path(data["motion_settings_path"]) if data.get("motion_settings_path") else None
             ),
@@ -252,6 +273,9 @@ class Config:
         data["charger_settings_path"] = data.get("charger_settings_path") or str(
             path.with_name("charger.json")
         )
+        data["battery_state_path"] = data.get("battery_state_path") or str(
+            path.with_name("battery.json")
+        )
         data["uplink_settings_path"] = data.get("uplink_settings_path") or str(
             path.with_name("uplink.json")
         )
@@ -270,6 +294,7 @@ class Config:
             "storage_path", "tls_cert", "tls_key", "settings_path", "buffer_path",
             "recipients_path", "telemetry_settings_path", "charger_settings_path",
             "uplink_settings_path", "motion_settings_path", "recognition_model_path", "pause_path",
+            "battery_state_path",
         ):  # fmt: skip
             if data[key] is not None:
                 data[key] = str(data[key])

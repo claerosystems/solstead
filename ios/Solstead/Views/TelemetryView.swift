@@ -149,7 +149,7 @@ private struct TemperatureSection: View {
 /// which catches the sags that brown out the controller.
 private struct BatterySection: View {
     let history: TelemetryHistory
-    static let lowVolts = 12.0  // the controller logs "Battery low" below this
+    static let lowVolts = 12.9  // LiFePO4 at about 20% resting; the controller logs "Battery low" there
 
     var body: some View {
         let runs = history.segments { $0.batteryV }
